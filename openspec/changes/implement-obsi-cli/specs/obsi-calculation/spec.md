@@ -25,11 +25,11 @@ For each constituent book, the system SHALL discard any bid or ask entry that is
 - **THEN** best bid is determined as the maximum valid bid price and best ask as the minimum valid ask price
 
 ### Requirement: Baseline percentage deviation (PED) screening
-For all structurally valid books, the system SHALL compute top-of-book mid-price $m_{T,e} = (b_{T,e}^{\mathrm{best}} + a_{T,e}^{\mathrm{best}}) / 2$, compute the median $\widetilde{m}_T$ (mean of middle two when count is even), compute $\mathrm{PED}_{T,e} = 100 \cdot |m_{T,e} - \widetilde{m}_T| / \widetilde{m}_T$, and exclude a book only if $\mathrm{PED}_{T,e} > 5$ (a book at exactly `5%` passes).
+For all structurally valid books, the system SHALL compute top-of-book mid-price `m_{T,e} = (bestBid_{T,e} + bestAsk_{T,e}) / 2`, compute the median `median_T` (mean of middle two when count is even), compute `PED_{T,e} = 100 * |m_{T,e} - median_T| / median_T`, and exclude a book only if `PED_{T,e} > 5` (a book at exactly `5%` passes).
 
 #### Scenario: Outlier exchange excluded at 5% boundary
-- **WHEN** valid books yield $\widetilde{m}_T = 100.25$ and an exchange has mid-price `150.0` (such as `Delta` in `data/sample-input.json`)
-- **THEN** its $\mathrm{PED}_{T,e} > 5$ and the exchange is excluded, while an exchange with $\mathrm{PED}_{T,e} = 5.0$ passes
+- **WHEN** valid books yield `median_T = 100.25` and an exchange has mid-price `150.0` (such as `Delta` in `data/sample-input.json`)
+- **THEN** its `PED_{T,e} > 5` and the exchange is excluded, while an exchange with `PED_{T,e} = 5.0` passes
 
 #### Scenario: Excluded exchanges preserve input order
 - **WHEN** multiple books are excluded across structural and PED checks
@@ -51,12 +51,12 @@ The system SHALL merge surviving books by summing sizes at identical bid prices 
 - **THEN** the calculation fails and no index value is published
 
 ### Requirement: Utilized depth and weighted index value
-At spacing $s = 1$ XYZ and cutoff $D = 0.005$, the system SHALL compute $\operatorname{midPV}_T(v)$ and $\operatorname{midSV}_T(v)$ with exact decimal comparisons for $\operatorname{midSV}_T(v) \le D$, determine $v_T = \max\{v_i : \operatorname{midSV}_T(v_i) \le D \land \operatorname{midSV}_T(v_{i+1}) > D\}$ where both curves are defined, normalize $\lambda e^{-\lambda v}$ ($\lambda = 1 / (0.3 v_T)$) over $v \in \{s, \dots, v_T\}$, and round $\mathrm{OBSI}_T$ to two decimal places via Java `HALF_UP`.
+At spacing `s = 1` XYZ and cutoff `D = 0.005`, the system SHALL compute `midPV_T(v)` and `midSV_T(v)` with exact decimal comparisons for `midSV_T(v) <= D`, determine `v_T = max { v_i : midSV_T(v_i) <= D and midSV_T(v_{i+1}) > D }` where both curves are defined, normalize `lambda * exp(-lambda * v)` (`lambda = 1 / (0.3 * v_T)`) over `v in {s, ..., v_T}`, and round `OBSI_T` to two decimal places via Java `HALF_UP`.
 
 #### Scenario: Sample snapshot produces published OBSI
 - **WHEN** `data/sample-input.json` is evaluated under baseline rules
 - **THEN** `Gamma` and `Delta` are excluded, `utilizedDepth` is `"4"`, and `value` is published to two decimal places (`HALF_UP`)
 
 #### Scenario: Empty utilized depth set
-- **WHEN** consolidated depth cannot cover $v_1$ and $v_2$, or $\operatorname{midSV}_T$ never crosses from $\le D$ to $> D$ before either side ends
+- **WHEN** consolidated depth cannot cover `v_1` and `v_2`, or `midSV_T` never crosses from `<= D` to `> D` before either side ends
 - **THEN** the calculation fails and no index value is published

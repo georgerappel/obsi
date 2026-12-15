@@ -26,7 +26,7 @@ When `--new-ped` is enabled, the system SHALL select the active PED threshold fr
 - **THEN** the calculation fails with an input validation error
 
 ### Requirement: Structural exchange premium exclusion in PED
-When `--new-ped` is enabled, each book MAY specify an optional numeric `structuralPremiumPct` (greater than `-100`, defaulting to `0` if omitted); the system SHALL adjust the book's mid-price as $m'_{T,e} = m_{T,e} / (1 + \mathrm{structuralPremiumPct}_e / 100)$ solely for computing $\widetilde{m}'_T$ and $\mathrm{PED}_{T,e}$, while retaining raw unadjusted book prices and sizes for consolidation and index calculation.
+When `--new-ped` is enabled, each book MAY specify an optional numeric `structuralPremiumPct` (greater than `-100`, defaulting to `0` if omitted); the system SHALL adjust the book's mid-price as `m'_{T,e} = m_{T,e} / (1 + structuralPremiumPct_e / 100)` solely for computing the adjusted median `median_T'` and `PED_{T,e}`, while retaining raw unadjusted book prices and sizes for consolidation and index calculation.
 
 #### Scenario: Exchange with persistent structural premium passes PED
 - **WHEN** an exchange trades at a `+2.5%` structural premium with `structuralPremiumPct: 2.5` during a `1.5%` unlock window

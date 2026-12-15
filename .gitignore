@@ -1,0 +1,20 @@
+# macOS
+.DS_Store
+
+# Maven / Java build outputs
+target/
+*.class
+*.jar
+*.war
+*.ear
+.flattened-pom.xml
+hs_err_pid*
+replay_pid*
+
+# IDEs
+.idea/
+*.iml
+.vscode/
+.classpath
+.project
+.settings/
