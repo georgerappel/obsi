@@ -14,8 +14,10 @@ public final class UsMarketHolidayCalendar {
      */
     public static boolean isUsMarketHoliday(LocalDate date) {
         int year = date.getYear();
-        if (date.equals(observedFixedHoliday(year, Month.JANUARY, 1))
-                || date.equals(observedFixedHoliday(year + 1, Month.JANUARY, 1))) {
+        // Per NYSE Rule 7.2, a Saturday Jan 1 is not observed on the prior year's Dec 31.
+        LocalDate nyd = LocalDate.of(year, Month.JANUARY, 1);
+        LocalDate observedNyd = nyd.getDayOfWeek() == DayOfWeek.SUNDAY ? nyd.plusDays(1) : nyd;
+        if (date.equals(observedNyd)) {
             return true;
         }
         if (year >= 1998 && date.equals(nthWeekdayOfMonth(year, Month.JANUARY, DayOfWeek.MONDAY, 3))) {

@@ -26,7 +26,8 @@ class AdaptivePedPolicyTest {
         assertTrue(UsMarketHolidayCalendar.isUsMarketHoliday(LocalDate.of(2026, 6, 19)));  // Juneteenth
         assertTrue(UsMarketHolidayCalendar.isUsMarketHoliday(LocalDate.of(2026, 7, 3)));   // July 4 observed Fri
         assertTrue(UsMarketHolidayCalendar.isUsMarketHoliday(LocalDate.of(2026, 11, 26))); // Thanksgiving
-        assertTrue(UsMarketHolidayCalendar.isUsMarketHoliday(LocalDate.of(2027, 12, 31))); // 2028 NYD observed Fri
+        assertTrue(UsMarketHolidayCalendar.isUsMarketHoliday(LocalDate.of(2023, 1, 2)));   // 2023 NYD observed Mon
+        assertFalse(UsMarketHolidayCalendar.isUsMarketHoliday(LocalDate.of(2027, 12, 31))); // Saturday 2028 NYD not observed on Dec 31 (NYSE Rule 7.2)
         assertFalse(UsMarketHolidayCalendar.isUsMarketHoliday(LocalDate.of(2026, 10, 27)));
     }
 

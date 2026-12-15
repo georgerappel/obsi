@@ -15,7 +15,6 @@ public final class DepthAndIndexService {
     private static final BigDecimal ONE_PLUS_CUTOFF = new BigDecimal("1.005");
     private static final BigDecimal TWO = BigDecimal.valueOf(2);
     private static final BigDecimal DECAY_SCALE = new BigDecimal("0.3");
-    private static final BigDecimal TINY_ONE_MINUS_R = new BigDecimal("1e-24");
 
     public record IndexComputation(BigDecimal indexValue, BigDecimal utilizedDepth) {
     }
@@ -43,17 +42,30 @@ public final class DepthAndIndexService {
         MathContext mc = MathContext.DECIMAL128;
 
         // lambda = 1 / (0.3 * v_T); step = lambda * s (s = 1).
-        BigDecimal lambda = BigDecimal.ONE.divide(DECAY_SCALE.multiply(utilizedDepth), mc);
+        BigDecimal lambda = BigDecimal.ONE.divide(DECAY_SCALE.multiply(utilizedDepth), BigDecimalMath.WORK_MC);
         BigDecimal step = lambda.multiply(SPACING, BigDecimalMath.WORK_MC);
-        BigDecimal r = BigDecimalMath.exp(step.negate(), BigDecimalMath.WORK_MC);
-        BigDecimal oneMinusR = BigDecimal.ONE.subtract(r, BigDecimalMath.WORK_MC);
+        BigDecimal oneMinusR = BigDecimalMath.oneMinusExpNeg(step, BigDecimalMath.WORK_MC);
+        BigDecimal r = BigDecimal.ONE.subtract(oneMinusR, BigDecimalMath.WORK_MC);
 
         BigDecimal totalWeight = BigDecimal.ZERO;
         BigDecimal weightedMidSum = BigDecimal.ZERO;
+        BigDecimal rStart = r; // Plateaus are contiguous starting at index 1, so r^startIdx starts at r^1.
 
         for (int i = 0; i <= crossingIdx; i++) {
             Plateau p = plateaus.get(i);
-            BigDecimal segmentWeight = geometricWeightSum(p.startIdx(), p.endIdx(), r, oneMinusR, step);
+            BigInteger count = p.endIdx().subtract(p.startIdx()).add(BigInteger.ONE);
+            BigDecimal segmentWeight;
+            if (count.equals(BigInteger.ONE)) {
+                segmentWeight = rStart;
+                rStart = rStart.multiply(r, BigDecimalMath.WORK_MC);
+            } else {
+                BigDecimal countArg = new BigDecimal(count).multiply(step, BigDecimalMath.WORK_MC);
+                BigDecimal oneMinusRCount = BigDecimalMath.oneMinusExpNeg(countArg, BigDecimalMath.WORK_MC);
+                segmentWeight = rStart.multiply(oneMinusRCount, BigDecimalMath.WORK_MC)
+                        .divide(oneMinusR, BigDecimalMath.WORK_MC);
+                BigDecimal rCount = BigDecimal.ONE.subtract(oneMinusRCount, BigDecimalMath.WORK_MC);
+                rStart = rStart.multiply(rCount, BigDecimalMath.WORK_MC);
+            }
             totalWeight = totalWeight.add(segmentWeight, BigDecimalMath.WORK_MC);
             weightedMidSum = weightedMidSum.add(p.midPrice().multiply(segmentWeight, BigDecimalMath.WORK_MC), BigDecimalMath.WORK_MC);
         }
@@ -117,31 +129,5 @@ public final class DepthAndIndexService {
             }
         }
         return lastMatch;
-    }
-
-    private static BigDecimal geometricWeightSum(
-            BigInteger startIdx,
-            BigInteger endIdx,
-            BigDecimal r,
-            BigDecimal oneMinusR,
-            BigDecimal step
-    ) {
-        BigInteger count = endIdx.subtract(startIdx).add(BigInteger.ONE);
-        BigDecimal rStart = BigDecimalMath.pow(r, startIdx, BigDecimalMath.WORK_MC);
-        if (count.equals(BigInteger.ONE)) {
-            return rStart;
-        }
-        if (oneMinusR.compareTo(TINY_ONE_MINUS_R) < 0) {
-            BigDecimal countDec = new BigDecimal(count);
-            BigDecimal linearCorrection = BigDecimal.ONE.subtract(
-                    countDec.subtract(BigDecimal.ONE).multiply(step, BigDecimalMath.WORK_MC)
-                            .divide(TWO, BigDecimalMath.WORK_MC),
-                    BigDecimalMath.WORK_MC
-            );
-            return rStart.multiply(countDec, BigDecimalMath.WORK_MC).multiply(linearCorrection, BigDecimalMath.WORK_MC);
-        }
-        BigDecimal rCount = BigDecimalMath.pow(r, count, BigDecimalMath.WORK_MC);
-        BigDecimal numerator = BigDecimal.ONE.subtract(rCount, BigDecimalMath.WORK_MC);
-        return rStart.multiply(numerator, BigDecimalMath.WORK_MC).divide(oneMinusR, BigDecimalMath.WORK_MC);
     }
 }

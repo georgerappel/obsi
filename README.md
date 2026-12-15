@@ -5,7 +5,7 @@
 Requires **Java 25**.
 
 ```bash
-# 1. Build runnable JAR and run all 17 unit & integration tests
+# 1. Build runnable JAR and run all 18 unit & integration tests
 ./build.sh
 
 # 2. Run baseline OBSI calculation (obsi-methodology.md)
@@ -33,7 +33,7 @@ The project follows a **Hexagonal (Ports & Adapters)** layout:
 ## 3. Financial Precision & Key Libraries
 
 - **Exact decimal screening & cutoffs**: Prices, sizes, mid-prices, medians, PED boundaries, and `midSV <= 0.005` use `BigDecimal`. Both PED (`100 * |m - med| > limit * med`) and `midSV <= D` (`2 * askPV <= 1.005 * (askPV + bidPV)`) avoid intermediate division rounding via cross-multiplication.
-- **Transcendental weighting (`BigDecimalMath`)**: Uses 42-digit working precision (`MathContext.DECIMAL128` output) with argument-halving + Taylor series `exp` and binary exponentiation so `HALF_UP` rounding stays immune to `double` drift near `.xx5` ties.
+- **Transcendental weighting (`BigDecimalMath`)**: Uses 42-digit working precision (`MathContext.DECIMAL128` output) with argument-halving + Taylor series `exp` and cancellation-free `1 - exp(-x)` so `HALF_UP` rounding stays immune to `double` drift near `.xx5` ties and extreme-depth cancellation.
 - **Dependencies**: `jackson-databind` (2.18.3, configured with `JsonNodeFactory.withExactBigDecimals(true)`) for exact decimal JSON parsing; `junit-jupiter` (5.11.4) for testing.
 
 ## 4. Assumptions & Production Gaps
@@ -43,7 +43,7 @@ The project follows a **Hexagonal (Ports & Adapters)** layout:
 
 ## 5. Tests
 
-`./build.sh` runs **17 JUnit5 tests** across:
+`./build.sh` runs **18 JUnit5 tests** across:
 - Domain unit tests: unsorted books, malformed entry discard, crossed/empty books, input-order exclusions, exact 5% PED boundary, multi-exchange uncrossing/exhaustion, `O(K)` plateau equivalence against a brute-force unit-step oracle, `HALF_UP` rounding ties, empty Eq. 2 failure, NYSE holiday shifts, 48h unlock bounds, and `structuralPremiumPct` exclusion.
 - Integration tests (`ObsiCliIntegrationTest`): end-to-end verification on `data/sample-input.json` (`value = "100.23"`, `utilizedDepth = "4"`, `excludedExchanges = ["Gamma", "Delta"]`) and `data/new-ped.json`.
 
@@ -55,14 +55,14 @@ The project follows a **Hexagonal (Ports & Adapters)** layout:
 - **Output**: `status = "published"`, `value = "100.83"`, `utilizedDepth = "676"`, `excludedExchanges = ["Gamma", "Delta"]`
 - **Observed local CLI runtime**: **0.228 s total wall-clock** (cold JVM startup + file read + JSON parse + algorithm); in-JVM `ObsiCliIntegrationTest` (both fixtures) completed in **0.186 s**.
 - **In-memory algorithm-only benchmark** (excluding file I/O and JSON parsing, measured via `CalculateObsiUseCase`):
-  - `data/sample-input.json` (baseline): **4.614 ms** cold; **0.028 ms** mean (**0.025 ms** p50, **0.064 ms** p99, **36,268 snaps/s** after warmup).
-  - `data/new-ped.json` (10,052 levels, `--new-ped`): **10.205 ms** cold; **1.590 ms** mean (**1.551 ms** p50, **2.057 ms** p99, **628.9 snaps/s** after warmup).
+  - `data/sample-input.json` (baseline): **5.187 ms** cold; **0.039 ms** mean (**0.036 ms** p50, **0.139 ms** p99, **25,642 snaps/s** after warmup).
+  - `data/new-ped.json` (10,052 levels, `--new-ped`): **11.604 ms** cold; **2.105 ms** mean (**2.056 ms** p50, **2.630 ms** p99, **475.1 snaps/s** after warmup).
 
 ## 7. Review with Product Team
 
-The following `--new-ped` parameters and constraints were selected as engineering defaults and require Product sign-off before production:
+The following `--new-ped` decisions were not specified in the Product Manager notes and require sign-off before production:
 
-- **48h unlock window & `1.5%` PED limit**: `1.5%` threshold applied for `unlockStart <= calculationTime <= unlockStart + 48h` (inclusive, overriding calendar regimes).
-- **Weekday vs. off-peak PED limits**: `3.0%` on normal trading weekdays vs. `5.0%` on UTC Saturdays/Sundays and NYSE-observed US market holidays (`America/New_York`).
-- **Basis bounds & scope**: `books[].structuralPremiumPct > -100` is applied only during median/PED screening; surviving books still enter consolidation with unadjusted quotes.
-- **US holiday calendar ownership**: Confirm replacing the in-code `UsMarketHolidayCalendar` with a dedicated internal/external calendar service.
+- **Exact PED thresholds (`1.5%` unlock, `3.0%` weekday)**: The PM requested tighter weekday and "much tighter" unlock limits relative to the `5%` baseline, but did not fix numeric percentages; calibrate against historical XYZ snapshots.
+- **US market (NYSE) holidays & timezone cutoffs**: Extending the `5.0%` off-peak regime beyond weekends to NYSE-observed holidays (`America/New_York`) alongside UTC weekends was added beyond the PM's weekend-only notes.
+- **Unlock boundary & precedence**: Confirm a hard inclusive cutoff (`[start, start + 48h]`) for the PM's "~48 hours" window and whether active unlocks should override weekends/holidays (`1.5%` over `5.0%`).
+- **Structural premium formula & governance**: Confirm multiplicative basis adjustment (`m / (1 + p/100)`), whether negative discounts (`< 0`) are permitted, and the governance cadence for updating `structuralPremiumPct`.

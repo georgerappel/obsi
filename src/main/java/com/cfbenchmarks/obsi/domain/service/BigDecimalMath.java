@@ -1,7 +1,6 @@
 package com.cfbenchmarks.obsi.domain.service;
 
 import java.math.BigDecimal;
-import java.math.BigInteger;
 import java.math.MathContext;
 import java.math.RoundingMode;
 import java.util.ArrayList;
@@ -58,22 +57,28 @@ public final class BigDecimalMath {
         return sum.round(mc);
     }
 
-    public static BigDecimal pow(BigDecimal base, BigInteger exponent, MathContext mc) {
-        if (exponent.signum() < 0) {
-            throw new IllegalArgumentException("Negative exponent not supported: " + exponent);
+    /**
+     * Computes 1 - exp(-x) for x >= 0 without catastrophic cancellation for tiny x.
+     */
+    public static BigDecimal oneMinusExpNeg(BigDecimal x, MathContext mc) {
+        if (x.signum() < 0) {
+            throw new IllegalArgumentException("Expected non-negative argument: " + x);
         }
-        BigDecimal result = BigDecimal.ONE;
-        BigDecimal factor = base;
-        BigInteger e = exponent;
-        while (e.signum() > 0) {
-            if (e.testBit(0)) {
-                result = result.multiply(factor, WORK_MC);
-            }
-            e = e.shiftRight(1);
-            if (e.signum() > 0) {
-                factor = factor.multiply(factor, WORK_MC);
-            }
+        if (x.signum() == 0) {
+            return BigDecimal.ZERO;
         }
-        return result.round(mc);
+        if (x.compareTo(HALVING_THRESHOLD) <= 0) {
+            BigDecimal sum = x;
+            BigDecimal term = x;
+            for (int n = 2; ; n++) {
+                term = term.multiply(x, WORK_MC).negate().divide(BigDecimal.valueOf(n), WORK_MC);
+                sum = sum.add(term, WORK_MC);
+                if (term.abs().compareTo(sum.abs().multiply(EPSILON, WORK_MC)) <= 0) {
+                    break;
+                }
+            }
+            return sum.round(mc);
+        }
+        return BigDecimal.ONE.subtract(exp(x.negate(), WORK_MC), WORK_MC).round(mc);
     }
 }

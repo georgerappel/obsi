@@ -63,6 +63,23 @@ class DepthAndIndexServiceTest {
     }
 
     @Test
+    void remainsNumericallyStableAtExtremeDepthsWithoutCancellation() {
+        // v_T = 1e25 with two equal-width plateaus of 5e24 -> step ~ 3.33e-26.
+        // Continuous limit weights: first half (1 - e^{-5/3}) / (1 - e^{-10/3}) ~= 0.8411308951.
+        // Plateau 1 mid = 100.00, Plateau 2 mid = 100.10 -> weighted mean ~= 100.015887 -> 100.02.
+        ConsolidatedBook twoPlateauExtreme = new ConsolidatedBook(
+                new BigDecimal[]{new BigDecimal("99.95"), new BigDecimal("99.90"), new BigDecimal("95.00")},
+                new BigDecimal[]{new BigDecimal("5000000000000000000000000"), new BigDecimal("5000000000000000000000000"), new BigDecimal("10")},
+                new BigDecimal[]{new BigDecimal("100.05"), new BigDecimal("100.30"), new BigDecimal("105.00")},
+                new BigDecimal[]{new BigDecimal("5000000000000000000000000"), new BigDecimal("5000000000000000000000000"), new BigDecimal("10")}
+        );
+
+        DepthAndIndexService.IndexComputation result = service.calculate(TS, twoPlateauExtreme);
+        assertEquals(new BigDecimal("10000000000000000000000000"), result.utilizedDepth());
+        assertEquals(new BigDecimal("100.02"), result.indexValue());
+    }
+
+    @Test
     void failsWhenDepthIsInsufficientOrNoCutoffCrossingOccurs() {
         ConsolidatedBook shallow = new ConsolidatedBook(
                 new BigDecimal[]{new BigDecimal("100.0")},

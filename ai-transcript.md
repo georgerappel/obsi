@@ -1,6 +1,6 @@
 # AI Usage Transcript (`ai-transcript.md`)
 
-**Tool / Model**: Antigravity agent running Gemini 4 Hydrogen (High) in `/Users/rappel/projetos/obsi`.
+**Tool / Model**: Antigravity agent (Gemini 4 Hydrogen and Gemini 4 Neon for the final calculation/spec audit) in `/Users/rappel/projetos/obsi`.
 **Redactions**: None required (no secrets, credentials, or personal PII were included in prompts or outputs).
 
 ---
@@ -32,6 +32,30 @@
   - Rather than trusting `double` for $\lambda e^{-\lambda v}$ or naive $O(V/s)$ loops, implemented cross-multiplied exact comparisons for PED and `midSV <= 0.005`, a 42-digit range-reduced `BigDecimalMath.exp`, and an $O(K)$ plateau + geometric-series evaluator, cross-checked by an independent brute-force unit-step oracle in `DepthAndIndexServiceTest` and verified by hand against `data/sample-input.json` ($v_T = 4$, `OBSI = 100.23`).
   - Rather than installing `mmdc`/Node or relying on generative image AI (which can distort diagram labels), placed the deterministic Mermaid source in `docs/architecture.mmd` for manual image export as requested.
 
-### 4. Final Verification
+### 4. Spec Formatting, `.gitignore`, and Initial Verification
 
+- Fixed inline LaTeX/formatting issues in `openspec/changes/implement-obsi-cli/specs/{adaptive-ped-policy,obsi-calculation}/spec.md` after user review, confirmed manual export of `docs/architecture.jpg`, and added `.gitignore` for `.DS_Store` and Maven/Java build artifacts.
 - Executed `./build.sh` (17/17 JUnit 5 tests passing), `./run.sh data/sample-input.json` (`value = "100.23"`, `utilizedDepth = "4"`), `./run.sh --new-ped data/new-ped.json` (`value = "100.83"`, `utilizedDepth = "676"` in `0.228s`), and failure-path verification (`exit=1`, `stderr` failure JSON).
+
+### 5. Design Q&A, Critical Review of AI Defaults, and In-Memory Benchmark
+
+- **User Questioning & Scope Pushback**:
+  - Questioned the `1.5%` 48h unlock limit and the goal of the $O(K)$ two-index sweep (`DepthAndIndexService`).
+  - Flagged that `1.5%` and related cutoffs/percentages were AI-chosen defaults requiring Product sign-off, and pointed out two issues with `UsMarketHolidayCalendar`: calculating NYSE holidays in application code is out of scope for the index engine, and it adds unnecessary unit tests (should be a dedicated internal/external calendar service in production).
+  - Requested an **in-memory algorithm-only benchmark** excluding file I/O and JSON parsing.
+- **Resolution & Git Sync**:
+  - Added the `UsMarketHolidayCalendar` critique, **Review with Product Team** section, and `CalculateObsiUseCase` in-memory benchmark to `README.md`.
+  - Pulled upstream `README.md` edits from `origin/main`, resolved merge conflicts, committed (`fc0b345`), and pushed.
+
+### 6. Higher-Model Audit, Defect Fixes, and Final Verification
+
+- **Prompt**: User switched to Gemini 4 Neon (High) to audit the **Review with Product Team** list against the reference docs and verify all calculations against `obsi-methodology.md` and the assessment spec.
+- **Trimming Non-TBD Items**: Removed items already settled in the PM notes or methodology (`~48h` unlock window, `5%` weekend limit, excluding structural premium only from PED, and `UsMarketHolidayCalendar` engineering gap), keeping only true Product TBDs (`1.5%`/`3.0%` thresholds, NYSE holiday scope/timezones, inclusive `[start, start + 48h]` cutoff and unlock precedence, and multiplicative basis formula/negative-discount rules/governance cadence).
+- **Two Calculation Defects Caught & Fixed**:
+  1. **Extreme-depth negative weights & `lambda` truncation** (`DepthAndIndexService`, `BigDecimalMath`): When $v_T > 3.33 \times 10^{24}$, the linear fallback produced negative weights on wide plateaus and `lambda` was truncated to 34 digits (`DECIMAL128`) before 42-digit weighting. Replaced with cancellation-free `BigDecimalMath.oneMinusExpNeg(x, mc)`, 42-digit `lambda`, chained `rStart`, and a $v_T = 10^{25}$ regression test in `DepthAndIndexServiceTest`.
+  2. **NYSE Rule 7.2 New Year's Day Saturday observance** (`UsMarketHolidayCalendar`, `AdaptivePedPolicyTest`): Fixed Friday Dec 31 not being observed as a holiday when Jan 1 falls on Saturday.
+- **Final Verification**:
+  - `./build.sh`: **18/18 JUnit 5 tests passing**; `README.md` at **847 words** (under the 1,000-word limit).
+  - `./run.sh data/sample-input.json` → `value = "100.23"`, `utilizedDepth = "4"`, `excludedExchanges = ["Gamma", "Delta"]`.
+  - `./run.sh --new-ped data/new-ped.json` → `value = "100.83"`, `utilizedDepth = "676"`, `excludedExchanges = ["Gamma", "Delta"]`.
+  - In-memory algorithm benchmark (excluding file I/O & JSON parse): `sample-input.json` **0.039 ms** mean (**25,642 snaps/s**); `new-ped.json` (10,052 levels) **2.105 ms** mean (**475.1 snaps/s**).
