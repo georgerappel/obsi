@@ -1,0 +1,15 @@
+flowchart LR
+    CLI["CLI Adapter (ObsiCli)"] -->|invokes| UC["CalculateObsiUseCase"]
+    UC -->|loads via port| PORT["SnapshotSource Port"]
+    PORT -->|implements| LOCAL["LocalFileSnapshotSource"]
+    PORT -.->|future adapter| REMOTE["S3 / HTTP Source"]
+
+    subgraph Domain["Domain Core (Java 25 / BigDecimal)"]
+        direction TB
+        SCREEN["BookScreeningService"] --> PED["PedPolicy: Baseline 5% / --new-ped"]
+        PED --> CONSOL["ConsolidationService - O(L + K log K)"]
+        CONSOL --> DEPTH["DepthAndIndexService - O(K) Plateau"]
+    end
+
+    UC --> SCREEN
+    DEPTH -->|ObsiResult| CLI
