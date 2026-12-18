@@ -761,3 +761,322 @@ Since the assessment PDF accepts *"ai-transcript.md or native export files"*, yo
 
 ---
 
+## Turn 17 — User (2026-12-15T18:23:40Z)
+
+copied, format it into a human-friendly .md file
+
+<details>
+<summary>Tools executed (4)</summary>
+
+- `run_command` (Check copied transcript and inspect JSONL schema): `ls -lh ai-transcript* 2>&1; head -n 5 /Users/rappel/.gemini/antigravity/brain/dc1e849d-2e5c-4d32-90e...`
+- `write_file`: `/Users/rappel/.gemini/antigravity/brain/dc1e849d-2e5c-4d32-90e6-00c8d353b681/scratch/FormatTranscript.java`
+- `run_command` (Generate human-friendly ai-transcript.md): `/opt/homebrew/opt/openjdk@25/libexec/openjdk.jdk/Contents/Home/bin/java -cp target/obsi-cli.jar /Use...`
+- `run_command` (Verify all turns in ai-transcript.md): `grep -n "^## Turn " ai-transcript.md && tail -n 20 ai-transcript.md`
+
+</details>
+
+### Assistant (`gemini-4-hydrogen-medium`, 2026-12-15T18:24:09Z)
+
+Formatted [ai-transcript.jsonl](file:///Users/rappel/projetos/obsi/ai-transcript.jsonl) into a human-friendly [ai-transcript.md](file:///Users/rappel/projetos/obsi/ai-transcript.md) (`61K`, covering all **16 turns** through Turn 16):
+
+- Preserves every user prompt and assistant response verbatim in chronological order with timestamps and model identifiers.
+- Collapses tool calls per turn into `<details>` blocks (omitting verbose raw stdout/file dumps and internal UI status tags for readability).
+- [ai-transcript-summarized.md](file:///Users/rappel/projetos/obsi/ai-transcript-summarized.md) and the raw [ai-transcript.jsonl](file:///Users/rappel/projetos/obsi/ai-transcript.jsonl) remain intact in the repository root.
+
+---
+
+## Turn 18 — User (2026-12-17T12:29:08Z)
+
+Give me a review of the architecture so far, and an in-depth explanation of the calculation process implemented.
+
+In parallel, spin a second agent to prepare a script that can copy and process the jsonl file from the antigravity conversation into the MD file, so in the end I can update the AI transcript myself.
+
+<details>
+<summary>Tools executed (10)</summary>
+
+- `invoke_subagent`
+- `read_file`: `/Users/rappel/projetos/obsi/src/main/java/com/cfbenchmarks/obsi/domain/model/SnapshotInput.java`
+- `read_file`: `/Users/rappel/projetos/obsi/src/main/java/com/cfbenchmarks/obsi/domain/model/RawExchangeBook.java`
+- `read_file`: `/Users/rappel/projetos/obsi/src/main/java/com/cfbenchmarks/obsi/domain/model/ValidBook.java`
+- `read_file`: `/Users/rappel/projetos/obsi/src/main/java/com/cfbenchmarks/obsi/domain/model/ConsolidatedBook.java`
+- `read_file`: `/Users/rappel/projetos/obsi/src/main/java/com/cfbenchmarks/obsi/domain/model/PriceLevel.java`
+- `read_file`: `/Users/rappel/projetos/obsi/src/main/java/com/cfbenchmarks/obsi/application/port/out/SnapshotSource.java`
+- `read_file`: `/Users/rappel/projetos/obsi/src/main/java/com/cfbenchmarks/obsi/application/port/out/SnapshotParser.java`
+- `read_file`: `/Users/rappel/projetos/obsi/src/main/java/com/cfbenchmarks/obsi/adapter/out/source/LocalFileSnapshotSource.java`
+- `read_file`: `/Users/rappel/projetos/obsi/src/main/java/com/cfbenchmarks/obsi/domain/service/PedPolicy.java`
+
+</details>
+
+### Assistant (`gemini-4-hydrogen-medium`, 2026-12-17T12:29:23Z)
+
+Here is the architecture review and an in-depth walkthrough of the calculation pipeline. *(A second agent is currently building and testing the reusable transcript-update script in parallel and will report once ready.)*
+
+---
+
+## 1. Architecture Review
+
+The codebase follows a **Hexagonal (Ports & Adapters)** layout under `com.cfbenchmarks.obsi`, isolating transport and JSON parsing from pure domain logic:
+
+- **Inbound Adapter (`adapter.in.cli`)** — [ObsiCli.java](file:///Users/rappel/projetos/obsi/src/main/java/com/cfbenchmarks/obsi/adapter/in/cli/ObsiCli.java)
+  - Parses `--new-ped` and the single snapshot location, selects the `PedPolicy` (`RegimeBasisPedPolicy` vs. `BaselinePedPolicy`), wires `CalculateObsiUseCase`, and enforces `stdout` (published JSON) vs. `stderr` (failure JSON + non-zero exit) stream separation.
+- **Application Core (`application` & `application.port.out`)** — [CalculateObsiUseCase.java](file:///Users/rappel/projetos/obsi/src/main/java/com/cfbenchmarks/obsi/application/CalculateObsiUseCase.java)
+  - Pure orchestrator with no filesystem, HTTP, or Jackson dependencies. Depends only on two outbound ports:
+    - [SnapshotSource.java](file:///Users/rappel/projetos/obsi/src/main/java/com/cfbenchmarks/obsi/application/port/out/SnapshotSource.java): `InputStream open(String location)`
+    - [SnapshotParser.java](file:///Users/rappel/projetos/obsi/src/main/java/com/cfbenchmarks/obsi/application/port/out/SnapshotParser.java): `SnapshotInput parse(InputStream payload)`
+- **Outbound Adapters (`adapter.out.source`)**
+  - [LocalFileSnapshotSource.java](file:///Users/rappel/projetos/obsi/src/main/java/com/cfbenchmarks/obsi/adapter/out/source/LocalFileSnapshotSource.java): Reads from local disk. Adding S3, HTTP, or DB ingestion only requires a new `SnapshotSource` (or `SnapshotParser` for binary/in-memory feeds).
+  - [JacksonSnapshotParser.java](file:///Users/rappel/projetos/obsi/src/main/java/com/cfbenchmarks/obsi/adapter/out/source/JacksonSnapshotParser.java): Decodes JSON with `JsonNodeFactory.withExactBigDecimals(true)` and `USE_BIG_DECIMAL_FOR_FLOATS` so decimal literals never pass through `double`.
+- **Domain Models (`domain.model`)**
+  - Immutable Java 25 `record` types ([SnapshotInput.java](file:///Users/rappel/projetos/obsi/src/main/java/com/cfbenchmarks/obsi/domain/model/SnapshotInput.java), [RawExchangeBook.java](file:///Users/rappel/projetos/obsi/src/main/java/com/cfbenchmarks/obsi/domain/model/RawExchangeBook.java), [ValidBook.java](file:///Users/rappel/projetos/obsi/src/main/java/com/cfbenchmarks/obsi/domain/model/ValidBook.java), [ConsolidatedBook.java](file:///Users/rappel/projetos/obsi/src/main/java/com/cfbenchmarks/obsi/domain/model/ConsolidatedBook.java), [PriceLevel.java](file:///Users/rappel/projetos/obsi/src/main/java/com/cfbenchmarks/obsi/domain/model/PriceLevel.java), [ObsiResult.java](file:///Users/rappel/projetos/obsi/src/main/java/com/cfbenchmarks/obsi/domain/model/ObsiResult.java)) and `CalculationFailureException` carrying nullable `calculationTime`.
+- **Domain Services (`domain.service`)**
+  - Stateless, single-responsibility services: `BookScreeningService`, `PedPolicy` (`BaselinePedPolicy` / `RegimeBasisPedPolicy`), `ConsolidationService`, `DepthAndIndexService`, `BigDecimalMath`, and `UsMarketHolidayCalendar`.
+
+**Design Assessment**:
+- **Strengths**: Zero framework overhead, immutable data flow between stages, $O(L + K \log K)$ time complexity independent of total volume $V$, and ~2.1 ms steady-state in-memory execution on 10,052 levels.
+- **Known Production Gap**: `UsMarketHolidayCalendar` is currently in `domain.service`; in production it should sit behind an outbound calendar port backed by an internal or external market-calendar service.
+
+---
+
+## 2. In-Depth Calculation Process
+
+### Step 1: Parsing & Structural Screening
+1. **Top-level validation** ([JacksonSnapshotParser.java](file:///Users/rappel/projetos/obsi/src/main/java/com/cfbenchmarks/obsi/adapter/out/source/JacksonSnapshotParser.java)): Requires a JSON object with a valid ISO-8601 UTC `calculationTime`, a `books` array, and unique non-empty `exchange` names. Any failure throws `CalculationFailureException` (echoing `calculationTime` once validated).
+2. **Entry filtering**: For each book, non-array or wrong-length entries, non-numeric values, and entries with `price <= 0` or `size <= 0` are discarded.
+3. **Book screening** ([BookScreeningService.java](file:///Users/rappel/projetos/obsi/src/main/java/com/cfbenchmarks/obsi/domain/service/BookScreeningService.java)): A book is excluded if `bids`/`asks` are unreadable, either side is empty after entry filtering, or `bestBid >= bestAsk` (computed in $O(L)$ via `maxPrice`/`minPrice` over unsorted levels). Surviving books record:
+   $$m_{T,e} = \frac{b_{T,e}^{\mathrm{best}} + a_{T,e}^{\mathrm{best}}}{2}$$
+
+### Step 2: Orderbook Percentage Deviation (PED) Screening
+- **Median**: `BigDecimalMath.median` sorts valid mid-prices and takes the middle element (odd) or exact `/ 2` average of the middle two (even).
+- **Threshold & Basis**:
+  - **Baseline** ([BaselinePedPolicy.java](file:///Users/rappel/projetos/obsi/src/main/java/com/cfbenchmarks/obsi/domain/service/BaselinePedPolicy.java)): Static `5%` limit on raw `midPrice`.
+  - **`--new-ped`** ([RegimeBasisPedPolicy.java](file:///Users/rappel/projetos/obsi/src/main/java/com/cfbenchmarks/obsi/domain/service/RegimeBasisPedPolicy.java)): Resolves `1.5%` within `[unlockStart, unlockStart + 48h]`, else `5.0%` on UTC weekends or NYSE-observed holidays, else `3.0%` on weekdays; adjusts mid-prices for PED screening only via $m'_{T,e} = m_{T,e} / (1 + \mathrm{structuralPremiumPct}_e / 100)$.
+- **Exact Boundary Check**: Cross-multiplies `100 * |m - median| > threshold * median` so exact boundary values (e.g., `5.0%`) pass without division rounding.
+- **Exclusion Order**: `mergeExcludedInInputOrder` combines structural and PED exclusions in the original `books` array order.
+
+### Step 3: Consolidation & Uncrossing
+In [ConsolidationService.java](file:///Users/rappel/projetos/obsi/src/main/java/com/cfbenchmarks/obsi/domain/service/ConsolidationService.java):
+1. Accumulates bid sizes and ask sizes into separate `HashMap<BigDecimal, BigDecimal>` maps ($O(L)$), normalizing price keys with `stripTrailingZeros()` so `100.0` and `100.00` merge.
+2. Sorts distinct bid prices descending and ask prices ascending ($O(K \log K)$).
+3. Runs a two-index uncrossing sweep ($O(K)$): while `bidPrices[bi] >= askPrices[ai]`, subtracts `min(bidSize, askSize)` from both levels and advances whichever side hits zero. Fails if either side is exhausted.
+
+### Step 4: Price-Volume Curves & Utilized Depth ($v_T$, Eq. 1–2)
+In [DepthAndIndexService.java](file:///Users/rappel/projetos/obsi/src/main/java/com/cfbenchmarks/obsi/domain/service/DepthAndIndexService.java):
+1. **Two-index plateau sweep ($O(K)$)**: Advances ask index `ai` and bid index `bi` across cumulative volume boundaries `upper = min(nextAskCum, nextBidCum)`. On `[startIdx, endIdx]` (multiples of $s = 1$), both $\operatorname{askPV}_T(v)$ and $\operatorname{bidPV}_T(v)$ are constant, so each interval is stored as a single `Plateau(startIdx, endIdx, midPrice, withinCutoff)`.
+2. **Exact Cutoff Check**: Instead of dividing `askPV / midPV - 1 <= 0.005`, tests the algebraically equivalent cross-multiplication:
+   $$2 \cdot ap \le 1.005 \cdot (ap + bp)$$
+3. **Utilized Depth $v_T$**: Finds the largest index `i` where `plateaus[i].withinCutoff()` is `true` and `plateaus[i + 1].withinCutoff()` is `false` (Eq. 2). Fails if no such crossing exists.
+
+### Step 5: Exponential Weighting & Final Rounding (Eq. 3)
+1. Computes $\lambda = 1 / (0.3 v_T)$ and `step = lambda * s` in 42-digit working precision (`BigDecimalMath.WORK_MC`).
+2. For each plateau up to `crossingIdx`, sums the geometric series of weights $\sum_{k=\mathrm{start}}^{\mathrm{end}} r^k = r^{\mathrm{start}} \frac{1 - e^{-\mathrm{count}\cdot\mathrm{step}}}{1 - e^{-\mathrm{step}}}$ in $O(1)$ per plateau, using cancellation-free [BigDecimalMath.oneMinusExpNeg](file:///Users/rappel/projetos/obsi/src/main/java/com/cfbenchmarks/obsi/domain/service/BigDecimalMath.java#L60-L82) for small arguments.
+3. Because $\lambda$ cancels between numerator and $NF$, `weightedMidSum / totalWeight` yields the exact normalized weighted mean, rounded to 2 decimal places with `RoundingMode.HALF_UP`.
+
+---
+
+### Assistant (`gemini-4-hydrogen-medium`, 2026-12-17T12:29:52Z)
+
+The transcript-update script is ready and verified:
+
+- **[update-transcript.sh](file:///Users/rappel/projetos/obsi/update-transcript.sh)** (executable):
+  - Auto-detects Java 25 (matching `run.sh`), checks for `target/obsi-cli.jar` (run `./build.sh` first if absent), copies the Antigravity `transcript_full.jsonl` into `ai-transcript.jsonl` (using an explicit `$1` path if provided, or auto-detecting the current/most-recent Antigravity session log), and regenerates `ai-transcript.md`.
+- **[scripts/FormatTranscript.java](file:///Users/rappel/projetos/obsi/scripts/FormatTranscript.java)** (outside `src/` so Maven doesn't bundle it into `obsi-cli.jar`):
+  - Parses `ai-transcript.jsonl` using Jackson from `target/obsi-cli.jar` and writes the formatted Markdown to `ai-transcript.md` (accepts optional `[input-jsonl] [output-md]` arguments).
+
+**Usage at the end of a session:**
+```bash
+./update-transcript.sh
+# or with an explicit log path:
+./update-transcript.sh /path/to/transcript_full.jsonl
+```
+
+Verified `./update-transcript.sh` exited with `0` and regenerated [ai-transcript.md](file:///Users/rappel/projetos/obsi/ai-transcript.md).
+
+---
+
+## Turn 19 — User (2026-12-17T15:36:40Z)
+
+Explain the intuition behind the math of the OBSI we're calculating, and what information it provides to someone looking at the index.
+
+### Assistant (`gemini-4-hydrogen-medium`, 2026-12-17T15:36:40Z)
+
+### 1. The Intuition Behind the Math
+
+A naive crypto price (like a last-trade price or top-of-book mid-price) is easy to distort with tiny orders or a single glitching exchange. **OBSI** solves this by asking: *"What is the fair, executable USD price of token XYZ if you actually trade into the aggregated market depth?"*
+
+Each stage of the math builds toward that answer:
+
+1. **Outlier & Integrity Screening (Book Screens + PED)**
+   - **Why**: Before combining venues, broken books (crossed/locked, empty) and stale/erroneous quotes (more than `5%` away from the cross-exchange median $\widetilde{m}_T$) are removed.
+   - **Intuition**: Using the **median** rather than the mean prevents one bad venue (like `Delta` at `150.0` in `sample-input.json`) from pulling the reference center toward itself.
+
+2. **Consolidation & Uncrossing**
+   - **Why**: Surviving books are summed at each price level and any overlapping bids/asks (`bestBid >= bestAsk`) are matched and removed.
+   - **Intuition**: In a real unified market, overlapping bids and asks across two exchanges would trade against each other immediately. Uncrossing leaves only the **true resting liquidity** on both sides, preventing artificial arbitrage overlap from distorting the spread.
+
+3. **Price–Volume Curves ($\operatorname{askPV}_T(v)$, $\operatorname{bidPV}_T(v)$, $\operatorname{midPV}_T(v)$)**
+   - **Why**: Instead of looking only at the best bid/ask, we measure the marginal price required to buy or sell $v$ units of XYZ ($v = 1, 2, \dots$), and take their midpoint $\operatorname{midPV}_T(v)$.
+   - **Intuition**: As order size $v$ grows, you walk deeper into both sides of the book—asks get more expensive and bids get cheaper—so $\operatorname{midPV}_T(v)$ tracks the **depth-aware mid-price** at each volume slice.
+
+4. **Mid-Spread Cutoff & Utilized Depth ($v_T$, Eq. 2)**
+   - **Why**: $\operatorname{midSV}_T(v) = \frac{\operatorname{askPV}_T(v)}{\operatorname{midPV}_T(v)} - 1$ is the **half-spread** (percentage distance from the mid-price to the ask/bid at volume $v$). We find the **largest** volume $v_T$ where the half-spread is still $\le D = 0.5\%$ ($\operatorname{midSV}_T(v_T) \le 0.005$) right before crossing above $0.5\%$ at $v_T + s$.
+   - **Intuition**: Beyond a $0.5\%$ half-spread ($1\%$ full spread), quotes are too thin/wide to reflect reliable price discovery. Taking the *maximum* crossing lets the curve recover from a tiny thin level near the top while still cutting off once the book genuinely thins out. **$v_T$ adapts automatically to market liquidity**: deep markets get a large $v_T$, thin markets get a small $v_T$.
+
+5. **Exponential Decay Weighting ($\lambda = \frac{1}{0.3 v_T}$, Eq. 3)**
+   - **Why**: We average $\operatorname{midPV}_T(v)$ over $v \in \{s, 2s, \dots, v_T\}$ with weights proportional to $e^{-\lambda v}$, where $\lambda = \frac{1}{0.3 v_T}$ (so the decay length scale is $0.3 v_T$, or $30\%$ of utilized depth).
+   - **Intuition**:
+     - **Near the touch ($v$ small)** gets the highest weight because top-of-book prices are where most active price discovery happens.
+     - **Deeper levels ($v$ up to $v_T$)** still contribute smoothly, but decay exponentially (by $v = v_T$, weight has fallen to $e^{-1/0.3} \approx 3.57\%$ of its $v=0$ level), preventing deep, far-from-mid walls from dominating while still requiring substantial capital across $0 \dots v_T$ to move the index.
+     - Scaling $\lambda$ inversely with $v_T$ keeps the **shape** of the weighting consistent whether utilized depth is `4` XYZ or `10,000` XYZ.
+
+---
+
+### 2. What Information It Gives Someone Looking at the Index
+
+Looking at a published OBSI output gives two complementary signals:
+
+- **`value` ($\mathrm{OBSI}_T$, in USD per XYZ)**:
+  - A **manipulation-resistant, execution-grounded benchmark price** for XYZ at time $T$. Unlike a spot trade or simple mid-price, moving `value` requires sustaining real, uncrossed liquidity across multiple vetted exchanges up to $v_T$—making it suitable as a reference rate for settlement, derivatives, or valuation.
+- **`metadata.utilizedDepth` ($v_T$, in XYZ) and `excludedExchanges`**:
+  - **`utilizedDepth`** is a direct **liquidity-health gauge**: it tells you how many XYZ tokens of consolidated depth exist within a tight `0.5%` half-spread. A sudden drop in $v_T$ warns that market liquidity has thinned out (higher slippage risk), even if `value` looks calm.
+  - **`excludedExchanges`** provides **venue-health transparency**, showing which exchanges failed structural integrity or deviated beyond the active PED band at that snapshot.
+
+---
+
+## Turn 20 — User (2026-12-17T18:25:00Z)
+
+the new ped sample data looks weird, with ever increasing volumes at increasing prices. We could have large volumes on top bid/ask prices and more random volumes across diferent price points.makes sense?
+
+### Assistant (`gemini-4-neon-medium`, 2026-12-17T18:25:00Z)
+
+Yes, that makes complete sense. Right now `data/new-ped.json` uses a simple linear ramp (`sizeBase + i * 0.05`), so sizes grow monotonically as you move farther from the mid-price—which looks artificial compared to a real order book.
+
+In real markets (and especially during a 48h token unlock liquidity surge), a more realistic book has:
+- **Heavier volume near the top of book** (market makers concentrating quotes close to the touch).
+- **Varied/noisy sizes deeper in the book** (e.g., log-normal or exponential decay plus a **fixed-seed** PRNG jitter so the fixture stays 100% deterministic for tests).
+- **Occasional deeper liquidity spikes** (e.g., resting walls at certain levels / round numbers).
+
+If you'd like, I can regenerate `data/new-ped.json` with that seeded, realistic distribution (keeping the same 6 exchanges, 10,052 levels, `unlockEvents`, and `Epsilon` `+2.2%` `structuralPremiumPct`), then re-run `./build.sh`, `./run.sh --new-ped data/new-ped.json`, and update the benchmark/output values in `README.md`.
+
+---
+
+## Turn 21 — User (2026-12-17T18:27:09Z)
+
+Yup, regerate it like that. Also ensure the ITs don't reference this same file, but have a fixed reproducible set for it
+
+<details>
+<summary>Tools executed (7)</summary>
+
+- `write_file`: `/Users/rappel/.gemini/antigravity/brain/dc1e849d-2e5c-4d32-90e6-00c8d353b681/scratch/GenerateNewPed.java`
+- `write_file`: `/Users/rappel/projetos/obsi/src/test/resources/new-ped-it.json`
+- `run_command` (Generate realistic fixture and measure outputs): `/opt/homebrew/opt/openjdk@25/bin/java /Users/rappel/.gemini/antigravity/brain/dc1e849d-2e5c-4d32-90e...`
+- `edit_file`: `/Users/rappel/projetos/obsi/src/test/java/com/cfbenchmarks/obsi/adapter/in/cli/ObsiCliIntegrationTest.java`
+- `edit_file`: `/Users/rappel/projetos/obsi/README.md`
+- `edit_file`: `/Users/rappel/projetos/obsi/src/test/java/com/cfbenchmarks/obsi/adapter/in/cli/ObsiCliIntegrationTest.java`
+- `run_command` (Build, verify tests, check README and test refs): `./build.sh && wc -w README.md && (grep -rn "new-ped\.json" src/test/ || echo "No references to data/...`
+
+</details>
+
+### Assistant (`gemini-4-neon-medium`, 2026-12-17T18:28:11Z)
+
+Done! Regenerated `data/new-ped.json` with a realistic order-book distribution and decoupled the integration tests onto their own fixed fixture:
+
+### 1. Realistic [data/new-ped.json](file:///Users/rappel/projetos/obsi/data/new-ped.json) (~134 KB, 6 exchanges, 10,052 raw levels)
+- Generated with fixed seed `20261027`: heavier volume clustered near the top of book (`topScale * exp(-i / 35)`), log-normal jitter across levels, and occasional deeper/round-tick (`.00`/`.50`) liquidity walls—keeping the same `unlockEvents` (active 48h `1.5%` window), crossed `Gamma`, outlier `Delta`, and `Epsilon` with `+2.2%` `structuralPremiumPct`.
+- CLI output (`./run.sh --new-ped data/new-ped.json`): `value = "100.35"`, `utilizedDepth = "2903"`, `excludedExchanges = ["Gamma", "Delta"]` (**0.25 s** wall-clock).
+- Updated in-memory algorithm benchmark in [README.md](file:///Users/rappel/projetos/obsi/README.md#L51-L59): `12.568 ms` cold; **2.071 ms** mean (`2.029 ms` p50, `2.572 ms` p99, **482.9 snaps/s**).
+
+### 2. Dedicated Integration Test Fixture
+- Added [src/test/resources/new-ped-it.json](file:///Users/rappel/projetos/obsi/src/test/resources/new-ped-it.json) — a compact, fixed, reproducible `--new-ped` snapshot covering crossed `Gamma`, `1.5%`-excluded `Delta`, `+2.2%` `structuralPremiumPct` `Epsilon`, and cross-exchange uncrossing.
+- Updated [ObsiCliIntegrationTest.java](file:///Users/rappel/projetos/obsi/src/test/java/com/cfbenchmarks/obsi/adapter/in/cli/ObsiCliIntegrationTest.java#L43-L69) to load `/new-ped-it.json` (zero references to `data/new-ped.json` remain in `src/test/`) and assert exact outputs (`value = "100.23"`, `utilizedDepth = "48"`, `excludedExchanges = ["Gamma", "Delta"]`).
+
+### Verification
+- `./build.sh`: **18/18 tests pass** (`BUILD SUCCESS`).
+- `README.md`: **865 words** (under the 1,000-word limit).
+
+---
+
+## Turn 22 — User (2026-12-18T11:40:46Z)
+
+/compact
+
+## Turn 23 — User (2026-12-18T11:46:32Z)
+
+LEt's summarize again the 2 proposals discussed, from which I picked option A. The Option B seems to have only shortcomings compared to A from the way it's worded. However, Option B does have some oportunities, for instance, not depending on input liquidity events which could make it react to large unexpected events in the market,  and backwards compativility doesn't look too "Full" in Option A, since without optional fields, the results would be different than expected. 
+
+Even though I still prefer Option A for now.
+
+<details>
+<summary>Tools executed (3)</summary>
+
+- `read_file`: `/Users/rappel/projetos/obsi/proposal.md`
+- `read_file`: `/Users/rappel/projetos/obsi/ai-transcript-summarized.md`
+- `read_file`: `/Users/rappel/projetos/obsi/openspec/changes/implement-obsi-cli/proposal.md`
+
+</details>
+
+### Assistant (`gemini-4-carbon-medium`, 2026-12-18T11:46:42Z)
+
+You are spot on—as currently written in [proposal.md](file:///Users/rappel/projetos/obsi/proposal.md#L12-L44), the comparison table leans too heavily toward justifying Option A and undersells Option B's real strengths, while overstating Option A's backwards compatibility.
+
+Here is a balanced summary of both proposals and their actual trade-offs:
+
+---
+
+### Option A — Regime- and Basis-Adjusted PED *(Exogenous / Governance-Driven — Selected)*
+Sets the PED limit deterministically from calendar/event metadata (`1.5%` during active 48h `unlockEvents`, `5.0%` on UTC weekends and observed NYSE holidays, `3.0%` on normal weekdays) and strips out a governance-approved `structuralPremiumPct` per exchange solely during PED screening.
+
+* **Strengths**:
+  * **Directly solves persistent exchange basis**: Can distinguish an approved structural premium (e.g., local fiat rails) from an erroneous quote in a stateless single-snapshot run.
+  * **Immune to correlated venue glitches**: Because the threshold comes from external rules rather than the books themselves, simultaneous bad quotes on 2–3 exchanges cannot artificially widen the tolerance band.
+  * **Auditability**: Regulated benchmark clients can verify the exact threshold (`1.5%`, `3.0%`, `5.0%`) from timestamps and published governance parameters.
+* **Shortcomings**:
+  * **Blind to unscheduled market events**: Only reacts to *pre-announced* `unlockEvents` and fixed calendar dates. A surprise macro shock, sudden liquidity drain on a Tuesday, or unscheduled listing surge gets stuck with the static `3.0%` weekday rule.
+  * **Operational dependency & step-function cliffs**: Relies on timely upstream curation of `unlockEvents` and `structuralPremiumPct`, and jumps abruptly at window boundaries (e.g., `1.5%` → `3.0%` right after 48h).
+  * **Schema-only (not behavioral) backwards compatibility**: Legacy files like [sample-input.json](file:///Users/rappel/projetos/obsi/data/sample-input.json) *parse* without changes under `--new-ped`, **but outputs differ**:
+    1. Omitting optional fields on a weekday still tightens PED from `5.0%` to `3.0%`, potentially excluding books that passed baseline.
+    2. Omitting `structuralPremiumPct` or `unlockEvents` on a legacy feed means `--new-ped` runs with incomplete context and produces different exclusions than intended. (True behavioral backwards compatibility only holds when omitting the `--new-ped` CLI flag itself.)
+
+---
+
+### Option B — Snapshot-Endogenous Depth / Dispersion-Scaled PED *(Market-Driven — Rejected)*
+Computes the PED threshold dynamically from the snapshot's own order book state—for example, scaling tolerance inversely with near-mid consolidated depth (tighter band when books are deep, wider band when books are thin) or using cross-exchange dispersion (such as MAD around $\widetilde{m}_T$).
+
+* **Strengths / Opportunities**:
+  * **Reacts automatically to unexpected market regimes**: Tightens naturally during unscheduled volume surges (not just known token unlocks) and widens organically during surprise weekday illiquidity or regional outages—with zero human intervention.
+  * **Zero metadata / governance feed dependency**: Needs no external calendar, no `unlockEvents` ingestion pipeline, and no manual parameter updates; cannot suffer from a missed or misconfigured event input.
+  * **Smooth transitions & zero schema changes**: Scales continuously with actual market liquidity rather than hard 48h/midnight cutoffs, and uses the exact baseline JSON schema.
+* **Shortcomings**:
+  * **Cannot separate structural basis from an anomaly**: Without historical state or an explicit `structuralPremiumPct` input, a single snapshot cannot tell whether an exchange trading +4% above median has a legitimate persistent fiat premium or a stale/broken matching engine.
+  * **Pro-cyclical risk under multi-venue stress**: If dispersion is used, simultaneous glitches across multiple venues widen the threshold right when screening should be strict; if depth is used, spoofed/inflated order books could artificially tighten PED and knock out honest venues.
+  * **Harder client explainability**: Explaining why the threshold was `2.37%` at 14:00 and `3.81%` at 14:05 requires reproducing the internal depth/dispersion curve rather than pointing to a published rulebook.
+
+---
+
+*(Note: In a production evolution, the two aren't even mutually exclusive—Option A's basis adjustment + an endogenous depth signal bounded by governance floor/ceiling caps would combine both strengths.)*
+
+Would you like me to update [proposal.md](file:///Users/rappel/projetos/obsi/proposal.md) so the comparison table and prose give Option B fair credit for reacting to unexpected market events without feed dependencies, and clarify **schema vs. behavioral** backwards compatibility for Option A?
+
+---
+
+## Turn 24 — User (2026-12-18T11:49:04Z)
+
+yes, make it more fair in the description
+
+<details>
+<summary>Tools executed (2)</summary>
+
+- `edit_file`: `/Users/rappel/projetos/obsi/proposal.md`
+- `run_command` (Check proposal.md word count): `wc -w proposal.md`
+
+</details>
+
+### Assistant (`gemini-4-carbon-medium`, 2026-12-18T11:49:37Z)
+
+Updated [proposal.md](file:///Users/rappel/projetos/obsi/proposal.md#L26-L56) (now 830 words, well under the 1,000-word limit) to present a fairer comparison:
+
+- **Option B prose & comparison table** ([proposal.md](file:///Users/rappel/projetos/obsi/proposal.md#L26-L40)): Explicitly credits Option B with zero external feed/governance dependencies, smooth continuous transitions (no 48h/midnight step-function cliffs), and automatic real-time adaptation to unscheduled market shocks (whereas Option A is blind to unexpected events).
+- **Selection Rationale** ([proposal.md](file:///Users/rappel/projetos/obsi/proposal.md#L42-L50)): Frames Option A as an explicit trade-off—giving up Option B's zero-feed reactivity to unscheduled shocks in order to solve stateless persistent basis and prevent pro-cyclical widening/spoofing—and notes bounded endogenous scaling as a potential future complement.
+- **Backwards compatibility** ([proposal.md](file:///Users/rappel/projetos/obsi/proposal.md#L40-L54)): Replaced "Full" with an explicit distinction between **schema compatibility** (legacy payloads parse cleanly with defaults) and **behavioral non-equivalence** under `--new-ped` (weekday results still shift to `3.0%`, and full regime/basis accuracy requires enriching payloads, while true baseline equivalence comes from omitting `--new-ped`).
+
+---
+

@@ -25,26 +25,31 @@ Option A models the active PED threshold from transparent calendar/event regimes
 
 ### Option B — Snapshot-Endogenous Depth/Spread-Scaled PED (Rejected)
 
-Option B derives the PED limit dynamically from the snapshot's own cross-exchange dispersion (e.g., Median Absolute Deviation) or observed near-mid depth, without schema changes.
+Option B derives the PED limit dynamically from the snapshot's own order book state—for example, scaling tolerance inversely with near-mid consolidated depth or cross-exchange dispersion (such as Median Absolute Deviation)—with zero schema changes or external event feeds. Because it reads liquidity directly from the books, it reacts automatically to unscheduled market shocks (surprise macro news, sudden weekday liquidity drains, or unexpected volume surges) and transitions smoothly rather than stepping abruptly at 48-hour or midnight boundaries.
 
 | Criterion | Option A: Regime & Basis-Adjusted | Option B: Snapshot-Endogenous |
 | --- | --- | --- |
-| Weekend & US holiday regime | Explicit, deterministic calendar | Implicit via observed spread/depth |
-| 48h token unlock tightening | Deterministic 48h event window | Implicit if depth rises |
-| Persistent exchange premium | Solved via `structuralPremiumPct` | Unsolvable in stateless snapshot |
-| Resilience to correlated widening | Immune (threshold is exogenous) | Risk of masking simultaneous glitches |
-| Client explainability | High (rule-based governance) | Moderate (statistical scaling) |
-| Backwards compatibility | Full (new fields optional) | Full (no schema changes) |
+| Weekend & US holiday regime | Explicit, deterministic calendar | Adapts organically to observed depth/spread |
+| Scheduled 48h token unlocks | Deterministic 48h window (step-function cutoff) | Smooth tightening as near-mid depth rises |
+| Unscheduled market shocks | Blind (stuck on static calendar rule) | Reacts automatically in real time |
+| Operational / feed dependency | Requires curated `unlockEvents` and basis config | None (self-contained within order books) |
+| Persistent exchange premium | Solved via `structuralPremiumPct` | Unsolvable in a stateless single snapshot |
+| Multi-venue stress / spoofing | Immune (threshold is exogenous) | Pro-cyclical widening or depth-spoofing risk |
+| Client explainability | High (published rule-based schedule) | Moderate (continuous market-derived formula) |
+| Backwards compatibility | Schema-compatible only (optional fields parse, but `--new-ped` alters weekday results and needs fields for full accuracy) | Zero schema changes (legacy payloads need no enrichment, though `--new-ped` still alters outputs vs. static 5%) |
 
 ## 3. Selection Rationale
 
-Option A is selected because it directly addresses all three Product Manager concerns while preserving stateless evaluation and clear institutional explainability. Clients can verify why a snapshot used `1.5%`, `3.0%`, or `5.0%` directly from `calculationTime`, published `unlockEvents`, and the NYSE holiday calendar. Crucially, Option B cannot separate a legitimate persistent exchange premium from a one-off glitch without historical cross-snapshot state, and endogenous dispersion bands risk widening precisely when multiple venues experience stress.
+Option A is selected despite trading away Option B's automatic reactivity to unscheduled liquidity shocks and zero-feed simplicity. For a regulated benchmark, two requirements dominate:
 
-Because snapshot ingestion sits behind a `SnapshotSource` abstraction, `unlockEvents` and exchange basis offsets can later be hydrated from an external calendar or governance store rather than inline JSON without changing domain logic.
+1. **Persistent exchange basis**: Option B cannot distinguish a legitimate structural fiat/regional premium from a stale or broken venue in a stateless snapshot, whereas Option A isolates approved basis explicitly.
+2. **Stress resilience and auditability**: Endogenous dispersion bands risk widening precisely when multiple venues glitch simultaneously (or tightening under spoofed depth), whereas Option A allows clients to verify `1.5%`, `3.0%`, or `5.0%` deterministically from `calculationTime`, published `unlockEvents`, and the NYSE calendar.
+
+Because snapshot ingestion sits behind `SnapshotSource`, `unlockEvents` and basis offsets can later be hydrated from a governance store rather than inline JSON—and a future iteration could layer bounded endogenous depth scaling inside Option A's governance caps.
 
 ## 4. Input Schema Changes (`--new-ped`)
 
-All new fields are optional; omitting them preserves full compatibility with baseline snapshots (`data/sample-input.json`):
+New fields are optional for **schema backwards compatibility**—unmodified baseline files (`data/sample-input.json`) parse cleanly using defaults, though `--new-ped` is **not behaviorally identical** on legacy payloads (weekdays still tighten from `5.0%` to `3.0%`, and omitting these fields bypasses unlock/basis adjustments; exact baseline behavior is preserved by omitting `--new-ped`):
 
 | Field | Type | Default | Meaning |
 | --- | --- | --- | --- |
